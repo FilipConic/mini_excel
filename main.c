@@ -51,12 +51,16 @@ typedef struct Expression {
 typedef struct {
 	Vec2 pos;
 	union {
+		int64_t n;
+		double x;
 		String str;
 		Expression exp;
 	} as;
 	enum {
 		CELL_ERROR,
 		CELL_EMPTY,
+		CELL_INT,
+		CELL_DOUBLE,
 		CELL_STRING,
 		CELL_EXP,
 	} type;
@@ -74,7 +78,7 @@ void table_set_size(Table* table) {
 	size_t j = 0;
 	str_delim_foreach(line, &table->str, '\n') {
 		size_t i = 0;
-		str_delim_foreach(cell, &line, '|') {
+		str_delim_foreach(cell, &line, ',') {
 			++i;
 		}
 		if (table->width < i) {
@@ -100,16 +104,13 @@ int parse_cell_int(Cell* cell) {
 		if (!isdigit(str->buffer[i])) {
 			return -1;
 		}
-		if (!i && res == 0)  {
+		if (i > (is_neg ? 1 : 0) && !res)  {
 			return -1;
 		}
 		res = res * 10ULL + (int64_t)(str->buffer[i] - '0');
 	}
-	cell->type = CELL_EXP;
-	cell->as.exp = (Expression) {
-		.type = EXP_INT,
-		.as.n = (is_neg ? -1 : 1) * res,
-	};
+	cell->type = CELL_INT;
+	cell->as.n = (is_neg ? -1 : 1) * res;
 	return 0;
 }
 int parse_cell_double(Cell* cell) {
@@ -187,11 +188,8 @@ exponential: {
 		}
 	}
 skip_exp:
-	cell->type = CELL_EXP;
-	cell->as.exp = (Expression) {
-		.type = EXP_DOUBLE,
-		.as.x = (is_neg ? -1.0 : 1.0) * res,
-	};
+	cell->type = CELL_DOUBLE;
+	cell->as.x = (is_neg ? -1 : 1) * res;
 
 	return 0;
 }
@@ -203,7 +201,7 @@ int table_create(const char* file_path, Table* table) {
 	int j = 0;
 	str_delim_foreach(line, &table->str, '\n') {
 		int i = 0;
-		str_delim_foreach(cell, &line, '|') {
+		str_delim_foreach(cell, &line, ',') {
 			sv_trim(&cell);
 			Cell new_cell = { .pos = (Vec2){ .x = i, .y = j }, };
 			if (cell.len) {
@@ -222,6 +220,13 @@ int table_create(const char* file_path, Table* table) {
 			} 
 			if (!parse_cell_double(&new_cell)) {
 				goto skip;
+			}
+			if (new_cell.type == CELL_STRING) {
+				printf("String: ");
+				str_foreach(sv, &new_cell.as.str) {
+					printf("\"" STR_FMT "\" ", STR_UNPACK(&sv));
+				}
+				printf("\n");
 			}
 		skip:
 			table_get(table, i, j) = new_cell;
@@ -243,15 +248,15 @@ void cell_print(Cell* cell) {
 	case CELL_EMPTY:
 		printf(" ");
 		break;
+	case CELL_INT:
+		printf("%ld", cell->as.n);
+		break;
+	case CELL_DOUBLE:
+		printf("%lf", cell->as.x);
+		break;
 	case CELL_EXP: {
 			Expression* exp = &cell->as.exp;
 			switch (exp->type) {
-			case EXP_INT:
-				printf("%ld", exp->as.n);
-				break;
-			case EXP_DOUBLE:
-				printf("%.5lf", exp->as.x);
-				break;
 			default:
 				TODO("Implement the rest for expression printing");
 			};
@@ -274,8 +279,6 @@ void table_print(Table* table) {
 }
 void expression_free(Expression* exp) {
 	switch (exp->type) {
-		case EXP_DOUBLE:
-		case EXP_INT: break;
 		default: TODO("implement the rest of cell expression freeing!");
 	}
 }
@@ -287,6 +290,8 @@ void cell_free(Cell* cell) {
 	case CELL_EXP:
 		expression_free(&cell->as.exp);
 		break;
+	case CELL_INT:
+	case CELL_DOUBLE:
 	case CELL_EMPTY:
 		break;
 	case CELL_ERROR:

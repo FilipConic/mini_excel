@@ -22,7 +22,7 @@ int str_read_file(const char* file_path, String* str) {
 		goto error;
 	}
 	fseek(file, 0, SEEK_SET);
-	int n = fread(str->buffer, sizeof(char), str->len, file);
+	size_t n = fread(str->buffer, sizeof(char), str->len, file);
 	if (n != str->len) {
 		goto error;
 	}
@@ -41,21 +41,52 @@ error:
 	}
 	return -1;
 }
-StringView __delimiter(char* buffer, size_t len, size_t* __token, char delimiter) {
+StringView __delimiter(char* buffer, size_t len, int* __token, char delimiter) {
 	if (!buffer) {
 		return sv_empty;
 	}
 	++(*__token);
-	if (*__token >= len) {
+	if (*__token >= (int)len) {
 		return sv_empty;
 	}
 
 	StringView ret = { .buffer = buffer + *__token, .len = 0, };
-	for (; *__token < len; ++(*__token)) {
+	for (; *__token < (int)len; ++(*__token)) {
 		if (buffer[*__token] == delimiter) {
 			break;
 		}
 		++ret.len;
+	}
+
+	return ret;
+}
+StringView __get_token(char* buffer, size_t len, int* __token) {
+	if (!buffer) {
+		return sv_empty;
+	}
+	if (*__token >= (int)len) {
+		return sv_empty;
+	}
+	StringView ret = { .buffer = (buffer + *__token), .len = 0, };
+	char is_blank = (isblank(ret.buffer[0]) ? 1 : 0);
+	for (; *__token < (int)len; ++(*__token)) {
+		if (is_blank && isblank(ret.buffer[0])) {
+			ret.buffer += 1;
+			continue;
+		} else {
+			is_blank = 0;
+		}
+		if (!isalnum(ret.buffer[ret.len]) && ret.buffer[ret.len] != '_') {
+			if (!ret.len) {
+				++ret.len;
+				++(*__token);
+			}
+			return ret;
+		}
+		++ret.len;
+	}
+	if (is_blank) {
+		return sv_empty;
 	}
 
 	return ret;
